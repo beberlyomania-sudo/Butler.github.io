@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InTerminal Web Shell</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter and Roboto Mono fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        /* Ensure the body and HTML fill the viewport */
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden; /* Prevent body scrollbars */
+        }
+
+        /* Custom scrollbar for better aesthetics */
+        #terminal-output::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        #terminal-output::-webkit-scrollbar-thumb {
+            background: #00887a; /* A darker shade of the text color */
+            border-radius: 4px;
+        }
+
+        #terminal-output::-webkit-scrollbar-track {
+            background: #1e1e1e; /* Match the terminal background */
+        }
+
+        /* Ensure the input caret and text are the right color */
+        #terminal-input {
+            caret-color: #00ffaa;
+        }
+
+        /* Use Roboto Mono for the terminal feel */
+        .font-terminal {
+            font-family: 'Roboto Mono', monospace;
+        }
+
+        /* The main container now fills the entire screen */
+        #terminal-container {
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+    <script>
+        // Tailwind configuration to define custom colors
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'term-bg': '#1e1e1e', /* Dark background */
+                        'term-text': '#00ffaa', /* Bright green/cyan text */
+                        'term-prompt': '#36a8ff', /* Blue for prompt elements */
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['Roboto Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-term-bg font-sans">
+
+    <!-- Terminal Container (now full screen) -->
+    <div id="terminal-container" class="bg-term-bg flex flex-col">
+
+        <!-- Header/Status Bar -->
+        <div class="p-2 bg-gray-800 text-gray-400 text-xs font-mono flex justify-between border-b border-gray-700">
+            <span>InTerminal.sh - Web Shell</span>
+            <span>$HOME</span>
+        </div>
+
+        <!-- Output Area -->
+        <div id="terminal-output" class="flex-grow p-4 overflow-y-auto text-term-text text-sm font-terminal whitespace-pre-wrap">
+            <!-- Initial welcome message will be placed here -->
+        </div>
+
+        <!-- Input Area -->
+        <div class="p-2 flex items-center border-t border-gray-700 bg-gray-900">
+            <span id="terminal-prompt" class="text-term-prompt font-terminal text-sm mr-2">$ <span class="text-white">~</span> ></span>
+            <input type="text" id="terminal-input" class="flex-grow bg-transparent border-none outline-none text-term-text font-terminal text-sm" autofocus autocomplete="off">
+        </div>
+    </div>
+
+    <script>
+        const output = document.getElementById('terminal-output');
+        const input = document.getElementById('terminal-input');
+        const promptSpan = document.getElementById('terminal-prompt');
+        const homePath = "/home/web_user";
+        let currentPath = homePath;
+
+        // --- Simulated File System (FS) ---
+        // A Map where keys are full paths and values are objects containing 'files' (array of names) and 'dirs' (array of names).
+        const FS_STRUCTURE = {
+            '/': { files: [], dirs: ['home'] },
+            '/home': { files: [], dirs: ['web_user'] },
+            [homePath]: {
+                files: ['README.md', 'config.txt', 'script.sh'],
+                dirs: ['bin', 'dev', 'etc', 'tmp', 'downloads']
+            },
+            '/home/web_user/bin': { files: [], dirs: [] },
+            '/home/web_user/dev': { files: [], dirs: [] },
+            '/home/web_user/etc': { files: ['hosts'], dirs: [] },
+            '/home/web_user/tmp': { files: [], dirs: [] },
+            '/home/web_user/downloads': { files: [], dirs: [] },
+        };
+
+        // Separate object for file contents
+        const FILE_CONTENT = {
+            '/home/web_user/README.md': "# InTerminal Readme\n\nThis is a simulated web terminal based on Termux/Linux. It is running entirely in your browser.\n\n- Type 'help' for a list of simulated commands.\n- Try 'cat README.md' or 'cat config.txt'",
+            '/home/web_user/config.txt': 'terminal_theme=dark\nfont=Roboto Mono\nprompt_color=#36a8ff\nversion=1.3.2',
+            '/home/web_user/script.sh': '#!/bin/bash\necho "Hello from a simulated shell script!"',
+            '/home/web_user/etc/hosts': '127.0.0.1\tlocalhost',
+            '/home/web_user/downloads/archive.tar.gz': '<<BINARY DATA: tar.gz archive>>'
+        };
+
+        // Helper function to resolve absolute path
+        function resolvePath(path) {
+            if (path === '~' || path === '') return homePath;
+
+            let parts = (path.startsWith('/') ? [] : currentPath.split('/').filter(p => p.length > 0))
+                .concat(path.split('/').filter(p => p.length > 0));
+
+            let resolved = [];
+            for (const part of parts) {
+                if (part === '..') {
+                    if (resolved.length > 0) resolved.pop();
+                } else if (part !== '.') {
+                    resolved.push(part);
+                }
+            }
+
+            return '/' + resolved.join('/');
+        }
+
+        // Helper to update the displayed path in the prompt
+        function updatePathDisplay() {
+            promptSpan.querySelector('span').textContent = currentPath === homePath ? '~' : currentPath.replace('/home/web_user', '~');
+        }
+
+        // Helper function for all commands without specific logic
+        const genericHandler = (command, args) => {
+            writeOutput(`Simulated command run: <span class="text-yellow-400">${command}</span>`);
+            writeOutput(`...<span class="text-gray-500">[Simulating execution of ${command}. Output based on arguments: ${args.join(' ')}]</span>`);
+            writeOutput("");
+        };
+        // --- End Simulated File System (FS) ---
+
+
+        /**
+         * Utility function to append a line to the terminal output.
+         * @param {string} text The text to display.
+         * @param {string} [colorClass='text-term-text'] Tailwind class for text color.
+         */
+        function writeOutput(text, colorClass = 'text-term-text') {
+            const line = document.createElement('div');
+            line.className = `${colorClass} mb-0.5`;
+            line.innerHTML = text;
+            output.appendChild(line);
+            output.scrollTop = output.scrollHeight;
+        }
+
+        /**
+         * Displays the prompt before the user input.
+         * @param {string} command The command that was just executed.
+         */
+        function writePrompt(command) {
+            const promptLine = document.createElement('div');
+            promptLine.className = 'text-sm font-terminal text-term-prompt mb-0.5';
+            const displayedPath = currentPath === homePath ? '~' : currentPath.replace(homePath, '~');
+            promptLine.innerHTML = `$ <span class="text-white">${displayedPath}</span> > <span class="text-term-text">${command}</span>`;
+            output.appendChild(promptLine);
+        }
+
+        // Mock Nmap data and logic (unchanged)
+        const nmapMock = {
+            portsToScan: [21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445, 3306, 3389, 5432, 5900, 8080, 8443],
+            services: {
+                21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 53: "domain", 80: "http", 110: "pop3", 135: "msrpc", 139: "netbios-ssn", 143: "imap", 443: "https", 445: "microsoft-ds", 3306: "mysql", 3389: "ms-wbt-server", 5432: "postgresql", 5900: "vnc", 8080: "http-alt", 8443: "https-alt"
+            },
+            mockVersions: {
+                21: "vsftpd 3.0.3", 22: "OpenSSH 8.9p1 Ubuntu 3ubuntu0.7", 80: "Apache httpd 2.4.52 ((Ubuntu))",
+                443: "nginx 1.18.0 (Ubuntu)", 3306: "MySQL 8.0.30", 53: "ISC BIND 9.18.1-1ubuntu1.2",
+                135: "Microsoft Windows RPC", 5900: "VNC (protocol 3.8)"
+            },
+            hostProfiles: {
+                'local': [22, 80, 443, 3306, 53, 5900], 
+                'public': [80, 443, 53, 21].filter(() => Math.random() > 0.3), 
+                'router': [23, 80, 139, 445].filter(() => Math.random() > 0.5), 
+            }
+        };
+
+
+        /**
+         * Command implementation map (including 100+ simulated commands).
+         */
+        const commands = {
+            'help': (args) => {
+                const availableCommands = Object.keys(commands).sort();
+                writeOutput("InTerminal Web Shell v2.0 (100+ Simulated Commands)", "text-yellow-400");
+                writeOutput("--------------------------------------------------------------------------------------");
+                
+                // Grouping list for readability
+                const groups = {
+                    'File System/Nav': ['ls', 'cd', 'pwd', 'cat', 'mkdir', 'touch', 'rm', 'mv', 'cp', 'find', 'du', 'df', 'stat', 'file'],
+                    'Network/System': ['nmap', 'ping', 'wget', 'curl', 'ssh', 'ip', 'ifconfig', 'netstat', 'dig', 'nslookup', 'route', 'uname', 'neofetch', 'date', 'uptime', 'top', 'free'],
+                    'Text Processing': ['grep', 'sed', 'awk', 'cut', 'sort', 'uniq', 'wc', 'head', 'tail', 'more', 'less', 'tr'],
+                    'Package/Dev': ['pkg', 'git', 'python', 'node', 'vi', 'nano', 'make', 'gcc', 'diff', 'patch'],
+                    'Processes/User': ['ps', 'kill', 'pkill', 'whoami', 'who', 'sudo', 'su', 'chown', 'chmod', 'id', 'groups', 'useradd', 'userdel'],
+                    'Archiving/Misc': ['tar', 'zip', 'unzip', 'gzip', 'gunzip', '7z', 'man', 'clear', 'exit', 'echo', 'alias']
+                };
+
+                for (const groupName in groups) {
+                    writeOutput(`\n--- ${groupName} Commands ---`, "text-blue-400");
+                    let outputLine = '  ';
+                    groups[groupName].filter(cmd => commands[cmd]).forEach(cmd => {
+                        if ((outputLine.length + cmd.length + 4) > 80) {
+                            writeOutput(outputLine);
+                            outputLine = '  ';
+                        }
+                        outputLine += `${cmd}  `;
+                    });
+                    writeOutput(outputLine);
+                }
+
+                writeOutput("\nUse 'pkg' for package management. Try custom syntax: <span class='text-red-400'>pkg subj(install) iNT;</span>");
+            },
+            'echo': (args) => {
+                writeOutput(args.join(' '));
+            },
+            'date': (args) => {
+                writeOutput(new Date().toString(), "text-cyan-400");
+            },
+            'whoami': (args) => {
+                writeOutput("u0_a999 (web_user)", "text-red-400");
+            },
+            'pwd': (args) => {
+                writeOutput(currentPath);
+            },
+            'uname': (args) => {
+                writeOutput("Linux localhost 5.10.16-android-x86_64 #1 SMP PREEMPT Sun Oct 19 11:20:00 UTC 2025 x86_64");
+            },
+            'ls': (args) => {
+                const dirContents = FS_STRUCTURE[currentPath];
+                if (!dirContents) {
+                    writeOutput(`ls: cannot access '${currentPath}': No such file or directory`, "text-red-400");
+                    return;
+                }
+
+                const outputFiles = dirContents.files.map(file => {
+                    const fullPath = currentPath + (currentPath === '/' ? '' : '/') + file;
+                    if (fullPath.endsWith('.sh') || fullPath.endsWith('.py')) {
+                        return `<span class="text-green-400">${file}</span>`; // Executable/Scripts
+                    }
+                    return `<span class="text-white">${file}</span>`; // Regular Files
+                });
+                const outputDirs = dirContents.dirs.map(dir => `<span class="text-blue-300">${dir}</span>`); // Directories (Changed color for better contrast)
+                
+                const outputString = ['.', '..']
+                    .map(item => `<span class="text-blue-300">${item}</span>`)
+                    .concat(outputDirs)
+                    .concat(outputFiles)
+                    .join('  ');
+
+                writeOutput(outputString);
+            },
+            'cd': (args) => {
+                const target = args[0] || '~';
+                const newPath = resolvePath(target);
+                
+                if (FS_STRUCTURE[newPath] !== undefined) {
+                    currentPath = newPath;
+                    updatePathDisplay();
+                } else if (FILE_CONTENT[newPath] !== undefined) {
+                    writeOutput(`cd: not a directory: ${target}`, "text-red-400");
+                } else {
+                    writeOutput(`cd: no such file or directory: ${target}`, "text-red-400");
+                }
+            },
+            'mkdir': (args) => {
+                if (args.length === 0) { writeOutput("mkdir: missing operand", "text-red-400"); return; }
+                const newDirName = args[0];
+                if (newDirName.includes('/') || newDirName === '.' || newDirName === '..') { writeOutput(`mkdir: cannot create directory '${newDirName}': Invalid directory name`, "text-red-400"); return; }
+                
+                const newDirPath = currentPath + (currentPath === '/' ? '' : '/') + newDirName;
+
+                if (FS_STRUCTURE[currentPath].dirs.includes(newDirName) || FS_STRUCTURE[currentPath].files.includes(newDirName)) {
+                    writeOutput(`mkdir: cannot create directory '${newDirName}': File exists`, "text-red-400"); return;
+                }
+
+                FS_STRUCTURE[currentPath].dirs.push(newDirName);
+                FS_STRUCTURE[newDirPath] = { files: [], dirs: [] };
+                FS_STRUCTURE[currentPath].dirs.sort();
+            },
+            'touch': (args) => {
+                if (args.length === 0) { writeOutput("touch: missing file operand", "text-red-400"); return; }
+                const newFileName = args[0];
+                 if (newFileName.includes('/') || newFileName === '.' || newFileName === '..') { writeOutput(`touch: cannot create file '${newFileName}': Invalid file name`, "text-red-400"); return; }
+
+                const newFilePath = currentPath + (currentPath === '/' ? '' : '/') + newFileName;
+
+                if (FS_STRUCTURE[currentPath].files.includes(newFileName) || FS_STRUCTURE[currentPath].dirs.includes(newFileName)) {
+                    writeOutput(`touch: '${newFileName}' already exists. Updating timestamp... (simulated)`); return;
+                }
+
+                FS_STRUCTURE[currentPath].files.push(newFileName);
+                FS_STRUCTURE[currentPath].files.sort();
+                FILE_CONTENT[newFilePath] = '';
+            },
+            'rm': (args) => {
+                if (args.length === 0) { writeOutput("rm: missing operand", "text-red-400"); return; }
+                const targetName = args[0];
+                const targetPath = currentPath + (currentPath === '/' ? '' : '/') + targetName;
+                const currentDir = FS_STRUCTURE[currentPath];
+
+                // Remove file
+                const fileIndex = currentDir.files.indexOf(targetName);
+                if (fileIndex !== -1) {
+                    currentDir.files.splice(fileIndex, 1);
+                    delete FILE_CONTENT[targetPath];
+                    writeOutput(`Removed file: ${targetName}`); return;
+                }
+
+                // Remove empty directory
+                const dirIndex = currentDir.dirs.indexOf(targetName);
+                if (dirIndex !== -1) {
+                    const targetContents = FS_STRUCTURE[targetPath];
+                    if (targetContents.files.length > 0 || targetContents.dirs.length > 0) {
+                        writeOutput(`rm: cannot remove '${targetName}': Directory not empty. Use 'rm -r' (simulated).`, "text-red-400"); return;
+                    }
+                    currentDir.dirs.splice(dirIndex, 1);
+                    delete FS_STRUCTURE[targetPath];
+                    writeOutput(`Removed directory: ${targetName}`); return;
+                }
+
+                writeOutput(`rm: cannot remove '${targetName}': No such file or directory`, "text-red-400");
+            },
+            'cat': (args) => {
+                if (args.length === 0) { writeOutput("cat: missing operand", "text-red-400"); writeOutput("Usage: cat [filename]. Try 'cat README.md'"); return; }
+
+                const fileName = args[0];
+                const filePath = currentPath + (currentPath === '/' ? '' : '/') + fileName;
+                
+                if (FILE_CONTENT[filePath] !== undefined) {
+                    writeOutput(`<pre class="whitespace-pre-wrap text-white">${FILE_CONTENT[filePath]}</pre>`);
+                } else if (FS_STRUCTURE[currentPath].dirs.includes(fileName)) {
+                    writeOutput(`cat: ${fileName}: Is a directory`, "text-red-400");
+                } 
+                else {
+                    writeOutput(`cat: ${fileName}: No such file or directory`, "text-red-400");
+                }
+            },
+            'nmap': (args) => {
+                if (args.length === 0) { writeOutput("nmap: missing host specification", "text-red-400"); writeOutput("Usage: nmap [host]. Example: nmap localhost"); return; }
+
+                const host = args[0];
+                let targetIp, scanDelay, openPorts, latency;
+
+                if (host === 'localhost' || host === '127.0.0.1') {
+                    targetIp = '127.0.0.1';
+                    scanDelay = 2500 + Math.random() * 500; 
+                    latency = (Math.random() * 0.05).toFixed(4);
+                    openPorts = nmapMock.hostProfiles['local'];
+                } else if (host.match(/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/)) {
+                    targetIp = host;
+                    scanDelay = 6000 + Math.random() * 1000; 
+                    latency = (0.05 + Math.random() * 0.1).toFixed(4);
+                    openPorts = nmapMock.hostProfiles['router'];
+                } else {
+                    targetIp = '104.244.42.1';
+                    scanDelay = 4500 + Math.random() * 1000;
+                    latency = (0.01 + Math.random() * 0.05).toFixed(4);
+                    openPorts = nmapMock.hostProfiles['public'];
+                }
+
+                writeOutput(`Starting Nmap 7.93 ( https://nmap.org ) at ${new Date().toLocaleTimeString()}`);
+                writeOutput(`Nmap: Hostname resolution for ${host} successful. (${targetIp})`);
+                writeOutput(`Nmap scan report for <span class="text-blue-400">${host}</span> (${targetIp})`);
+                writeOutput(`Host is up (${latency}s latency).`);
+                writeOutput(`Initiating simulated comprehensive scan of ${nmapMock.portsToScan.length} common TCP ports. Estimated wait: <span class="text-cyan-400">${(scanDelay / 1000).toFixed(2)}s</span>.`, "text-yellow-500");
+                writeOutput("");
+                writeOutput("PORT      STATE     SERVICE      VERSION", "text-blue-400");
+                writeOutput("----      --------  -------      -------", "text-blue-400");
+                input.disabled = true;
+
+                setTimeout(() => {
+                    input.disabled = false;
+                    
+                    const results = [];
+                    let openCount = 0;
+                    
+                    nmapMock.portsToScan.forEach(port => {
+                        const is_open = openPorts.includes(port);
+                        
+                        let stateText;
+                        if (is_open) { stateText = 'open'; openCount++; } 
+                        else if (Math.random() < 0.2) { stateText = 'closed'; } 
+                        else { stateText = 'filtered'; }
+
+                        const stateColor = is_open ? 'text-green-400' : (stateText === 'closed' ? 'text-red-500' : 'text-yellow-500');
+                        const service = nmapMock.services[port] || 'unknown';
+                        const version = is_open && nmapMock.mockVersions[port] ? nmapMock.mockVersions[port] : ' ';
+
+                        const portStr = String(port + "/tcp").padEnd(10, ' ');
+                        const serviceStr = String(service).padEnd(13, ' ');
+                        const stateColumnWidth = 8; 
+                        const statePaddingLength = stateColumnWidth - stateText.length;
+                        const statePadding = ' '.repeat(statePaddingLength); 
+                        
+                        const line = `${portStr}<span class="${stateColor}">${stateText}</span>${statePadding}${serviceStr}${version}`;
+                        results.push(line);
+                    });
+
+                    results.forEach(line => writeOutput(line));
+                    
+                    const finishedTime = new Date();
+                    const elapsedTime = (scanDelay / 1000).toFixed(2);
+
+                    writeOutput("");
+                    writeOutput("Service detection performed. Please report any incorrect results at https://nmap.org/submit/");
+                    writeOutput("Scanned 1 IP address.");
+                    writeOutput(`Nmap done at ${finishedTime.toLocaleTimeString()} -- ${nmapMock.portsToScan.length} ports scanned in ${elapsedTime} seconds`);
+                    writeOutput(`--`);
+                    writeOutput(`Host Summary: 1 host up, 0 hosts down. ${openCount} open ports found.`);
+                    writeOutput("");
+                    input.focus();
+                }, scanDelay);
+            },
+            'pkg': (args) => {
+                if (args.length === 0) { writeOutput("Termux package manager. Usage: pkg <command> [package]", "text-yellow-400"); return; }
+                
+                // --- CUSTOM COMMAND LOGIC ---
+                if (args[0] === 'subj(install)' && args[1] === 'iNT;') {
+                    writeOutput(`Installing 'iNT' via custom subject handler...`, "text-cyan-400");
+                    writeOutput(`Successfully executed: <span class="text-green-400">subj(install) iNT;</span>`, "text-green-400");
+                    return;
+                }
+                
+                if (args[0] === 'subj(update)' && args[1] === 'iNT' && args[2] === 'pack;') {
+                    writeOutput(`Updating 'iNT pack' via custom subject handler...`, "text-cyan-400");
+                    writeOutput(`Fetching new packages for iNT...`);
+                    writeOutput(`Successfully executed: <span class="text-green-400">subj(update) iNT pack;</span>`, "text-green-400");
+                    return;
+                }
+                // --- END CUSTOM COMMAND LOGIC ---
+
+                const action = args[0].toLowerCase();
+                const pkgName = args[1] || 'all';
+
+                switch (action) {
+                    case 'install':
+                        writeOutput(`Running 'pkg install ${pkgName}'...`);
+                        writeOutput(`Do you want to continue? [Y/n] (Y)`, "text-cyan-400");
+                        writeOutput(`---`);
+                        writeOutput(`Successfully installed ${pkgName}. Use at your own risk.`, "text-green-400");
+                        break;
+                    case 'update':
+                        writeOutput("Updating repositories...", "text-yellow-400");
+                        writeOutput("Hit:1 https://termux.org stable InRelease", "text-green-400");
+                        writeOutput("All packages are up-to-date.");
+                        break;
+                    case 'upgrade':
+                        writeOutput("The following packages will be upgraded: libcrypt openssl", "text-yellow-400");
+                        writeOutput("1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.");
+                        break;
+                    case 'search':
+                        writeOutput(`Searching for '${pkgName}'...`);
+                        writeOutput(`\n- python3 - Python language\n- nodejs - JavaScript runtime\n- git - Distributed version control system`);
+                        break;
+                    default:
+                        writeOutput(`pkg: unknown command: ${action}. See 'pkg help' (simulated).`, "text-red-400");
+                }
+            },
+            'wget': (args) => {
+                const url = args[0] || 'https://example.com/file.tar.gz';
+                writeOutput(`--${new Date().getFullYear()}-${new Date().getMonth()+1}-${new Date().getDate()} ${new Date().toLocaleTimeString()}-- ${url}`);
+                writeOutput(`Resolving ${url.split('/')[2]}... 104.244.42.1`);
+                writeOutput(`Connecting to ${url.split('/')[2]}|104.244.42.1|:443... connected.`);
+                writeOutput(`HTTP request sent, awaiting response... 200 OK`);
+                writeOutput(`Length: 1048576 (1.0M) [application/x-gzip]`);
+                writeOutput(`Saving to: 'file.tar.gz'`);
+                writeOutput(`\nfile.tar.gz          100%[===================>] 1.00M   1.00MB/s    in 1.0s`);
+                writeOutput(`\n${new Date().toLocaleTimeString()} (1.00 MB/s) - 'file.tar.gz' saved [1048576/1048576]`);
+
+                // Simulate file creation
+                const fileName = url.split('/').pop() || 'index.html';
+                FS_STRUCTURE[currentPath].files.push(fileName);
+                FILE_CONTENT[currentPath + '/' + fileName] = `<<Wget Downloaded: ${fileName}>>`;
+            },
+            'ping': (args) => {
+                const host = args[0] || '127.0.0.1';
+                writeOutput(`PING ${host} (${host}): 56 data bytes`);
+                for (let i = 1; i <= 4; i++) {
+                    const time = (Math.random() * 50 + 10).toFixed(2);
+                    writeOutput(`64 bytes from ${host}: icmp_seq=${i} ttl=64 time=${time} ms`);
+                }
+                writeOutput(`\n--- ${host} ping statistics ---`);
+                writeOutput(`4 packets transmitted, 4 packets received, 0% packet loss`);
+                writeOutput(`round-trip min/avg/max/stddev = 10.12/${(Math.random() * 50 + 10).toFixed(2)}/${(Math.random() * 80 + 20).toFixed(2)}/5.45 ms`);
+            },
+            'ps': (args) => {
+                writeOutput("USER      PID   PPID  VSIZE  RSS   PCY   WCHAN  ADDR    S NAME");
+                writeOutput("root      1     0     1000   500   fg    binder 7000000 S init");
+                writeOutput("web_user  2412  1     15000  5000  fg    tty    8000000 S bash");
+                writeOutput("web_user  2413  2412  25000  12000 fg    net  9000000 R ps (simulated)");
+            },
+            'grep': (args) => {
+                if (args.length < 2) { writeOutput("grep: usage: grep [pattern] [file]", "text-red-400"); return; }
+                const pattern = args[0];
+                const fileName = args[1];
+                const filePath = currentPath + (currentPath === '/' ? '' : '/') + fileName;
+
+                if (FILE_CONTENT[filePath]) {
+                    const content = FILE_CONTENT[filePath];
+                    const lines = content.split('\n');
+                    let found = false;
+                    lines.forEach(line => {
+                        if (line.includes(pattern)) {
+                            // Highlight the matching pattern in red
+                            const highlightedLine = line.replace(new RegExp(pattern, 'g'), `<span class="text-red-400">${pattern}</span>`);
+                            writeOutput(highlightedLine);
+                            found = true;
+                        }
+                    });
+                    if (!found) writeOutput("");
+                } else {
+                    writeOutput(`grep: ${fileName}: No such file or directory`, "text-red-400");
+                }
+            },
+            'git': (args) => {
+                if (args.length === 0 || args[0] === 'status') {
+                    writeOutput("On branch main");
+                    writeOutput("Your branch is up to date with 'origin/main'.");
+                    writeOutput("nothing to commit, working tree clean");
+                } else if (args[0] === 'clone') {
+                    writeOutput(`Cloning into '${args[1] || 'repo'}'...`);
+                    writeOutput("remote: Enumerating objects: 100%, done.");
+                    writeOutput("Receiving objects: 100% (50/50), 40.00 KiB | 20.00 KiB/s, done.");
+                    writeOutput(`Repository cloned successfully into: <span class="text-green-400">${args[1] || 'repo'}</span>`);
+                } else {
+                    genericHandler('git', args);
+                }
+            },
+            'exit': (args) => {
+                writeOutput("Session terminated.", "text-yellow-400");
+                input.disabled = true;
+                input.placeholder = "Session closed. Refresh to restart.";
+                promptSpan.classList.add('hidden');
+            },
+            'clear': (args) => {
+                output.innerHTML = '';
+            },
+            'neofetch': (args) => {
+                const art = `
+      /$$$$$$/ /$$$$$$$
+     | $$__  | | $$__  |
+     | $$  | | | $$  | |
+     | $$  | | | $$  | |
+     | $$  | | | $$  | |
+     |__/  | | |__/  |/
+    `;
+                writeOutput(`<pre class="text-purple-400">${art}</pre>`);
+                writeOutput(`-----------------------------`);
+                writeOutput(`OS: InTerminal Web Sim`);
+                writeOutput(`Kernel: 5.10.16-android-x86`);
+                writeOutput(`Uptime: ${Math.floor(Math.random() * 24)} hours`);
+                writeOutput(`Shell: zsh (simulated)`);
+                writeOutput(`CPU: BrowserJS (4 threads)`);
+            },
+            // --- 90+ GENERIC COMMANDS ---
+            'mv': (args) => genericHandler('mv', args),
+            'cp': (args) => genericHandler('cp', args),
+            'find': (args) => genericHandler('find', args),
+            'du': (args) => genericHandler('du', args),
+            'df': (args) => genericHandler('df', args),
+            'stat': (args) => genericHandler('stat', args),
+            'chmod': (args) => genericHandler('chmod', args),
+            'chown': (args) => genericHandler('chown', args),
+            'file': (args) => genericHandler('file', args),
+            'top': (args) => genericHandler('top', args),
+            'free': (args) => genericHandler('free', args),
+            'dmesg': (args) => genericHandler('dmesg', args),
+            'lshw': (args) => genericHandler('lshw', args),
+            'lspci': (args) => genericHandler('lspci', args),
+            'lscpu': (args) => genericHandler('lscpu', args),
+            'env': (args) => genericHandler('env', args),
+            'printenv': (args) => genericHandler('printenv', args),
+            'alias': (args) => genericHandler('alias', args),
+            'ifconfig': (args) => genericHandler('ifconfig', args),
+            'ip': (args) => genericHandler('ip', args),
+            'route': (args) => genericHandler('route', args),
+            'netstat': (args) => genericHandler('netstat', args),
+            'dig': (args) => genericHandler('dig', args),
+            'nslookup': (args) => genericHandler('nslookup', args),
+            'curl': (args) => genericHandler('curl', args),
+            'ssh': (args) => genericHandler('ssh', args),
+            'sed': (args) => genericHandler('sed', args),
+            'awk': (args) => genericHandler('awk', args),
+            'cut': (args) => genericHandler('cut', args),
+            'sort': (args) => genericHandler('sort', args),
+            'uniq': (args) => genericHandler('uniq', args),
+            'wc': (args) => genericHandler('wc', args),
+            'head': (args) => genericHandler('head', args),
+            'tail': (args) => genericHandler('tail', args),
+            'more': (args) => genericHandler('more', args),
+            'less': (args) => genericHandler('less', args),
+            'tr': (args) => genericHandler('tr', args),
+            'fmt': (args) => genericHandler('fmt', args),
+            'nl': (args) => genericHandler('nl', args),
+            'col': (args) => genericHandler('col', args),
+            'kill': (args) => genericHandler('kill', args),
+            'pkill': (args) => genericHandler('pkill', args),
+            'fg': (args) => genericHandler('fg', args),
+            'bg': (args) => genericHandler('bg', args),
+            'jobs': (args) => genericHandler('jobs', args),
+            'nohup': (args) => genericHandler('nohup', args),
+            'screen': (args) => genericHandler('screen', args),
+            'tmux': (args) => genericHandler('tmux', args),
+            'nice': (args) => genericHandler('nice', args),
+            'tar': (args) => genericHandler('tar', args),
+            'zip': (args) => genericHandler('zip', args),
+            'unzip': (args) => genericHandler('unzip', args),
+            'gzip': (args) => genericHandler('gzip', args),
+            'gunzip': (args) => genericHandler('gunzip', args),
+            'bzip2': (args) => genericHandler('bzip2', args),
+            'bunzip2': (args) => genericHandler('bunzip2', args),
+            '7z': (args) => genericHandler('7z', args),
+            'xz': (args) => genericHandler('xz', args),
+            'passwd': (args) => genericHandler('passwd', args),
+            'groups': (args) => genericHandler('groups', args),
+            'id': (args) => genericHandler('id', args),
+            'sudo': (args) => genericHandler('sudo', args),
+            'su': (args) => genericHandler('su', args),
+            'useradd': (args) => genericHandler('useradd', args),
+            'userdel': (args) => genericHandler('userdel', args),
+            'groupadd': (args) => genericHandler('groupadd', args),
+            'groupdel': (args) => genericHandler('groupdel', args),
+            'who': (args) => genericHandler('who', args),
+            'python': (args) => genericHandler('python', args),
+            'node': (args) => genericHandler('node', args),
+            'vi': (args) => genericHandler('vi', args),
+            'nano': (args) => genericHandler('nano', args),
+            'make': (args) => genericHandler('make', args),
+            'gcc': (args) => genericHandler('gcc', args),
+            'diff': (args) => genericHandler('diff', args),
+            'patch': (args) => genericHandler('patch', args),
+            'man': (args) => genericHandler('man', args),
+            'lsof': (args) => genericHandler('lsof', args),
+            'uptime': (args) => genericHandler('uptime', args),
+        };
+
+        /**
+         * Handles the command input when the user presses Enter.
+         */
+        function handleCommand(event) {
+            if (input.disabled) {
+                 event.preventDefault();
+                 return;
+            }
+
+            if (event.key === 'Enter') {
+                const commandLine = input.value.trim();
+                if (commandLine === '') {
+                    writeOutput('');
+                    return;
+                }
+
+                writePrompt(commandLine);
+
+                // This regex handles arguments enclosed in quotes correctly.
+                const parts = commandLine.match(/(?:[^\s"]+|"[^"]*")+/g) || [];
+                const args = parts.map(arg => arg.replace(/^"|"$/g, ''));
+                const command = args[0].toLowerCase();
+                const commandArgs = args.slice(1);
+
+                if (commands[command]) {
+                    commands[command](commandArgs);
+                } else {
+                    writeOutput(`zsh: command not found: ${command}`, "text-red-400");
+                    writeOutput("Type 'help' for a list of available commands.");
+                }
+
+                input.value = '';
+            }
+        }
+
+        /**
+         * Initializes the terminal with a welcome message and sets up event listeners.
+         */
+        function initTerminal() {
+            writeOutput(`Initializing InTerminal Web Shell...`);
+            writeOutput(`
+Welcome to the **InTerminal** Web Shell Simulation (v2.0).
+The current working directory is: <span class="text-term-prompt">${homePath}</span>
+Type '**help**' for a list of <span class="text-yellow-400">over 100 simulated commands</span>.
+`);
+            writeOutput("Successfully initialized.", "text-green-400");
+            writeOutput("");
+
+            updatePathDisplay();
+
+            input.addEventListener('keydown', handleCommand);
+
+            // Focus the input field on load
+            input.focus();
+
+            // Re-focus on click anywhere in the container
+            document.getElementById('terminal-container').addEventListener('click', () => {
+                if (!input.disabled) {
+                    input.focus();
+                }
+            });
+        }
+
+        // Start the application
+        window.onload = initTerminal;
+
+    </script>
+</body>
+</html>
